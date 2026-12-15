@@ -1,0 +1,51 @@
+name: Build Mod
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.8.2'
+      - name: Build
+        run: |
+          ZIP="$(git -c core.quotepath=false log --diff-filter=AM --name-only --format= -- '*.zip' | head -1)"
+          echo "ZIP_USED=$ZIP" >> "$GITHUB_ENV"
+          echo "Memakai: $ZIP"
+          unzip -o "$ZIP"
+          set +e
+          gradle build --no-daemon 2>&1 | tee build.log
+          echo "BUILD_STATUS=${PIPESTATUS[0]}" >> "$GITHUB_ENV"
+      - name: Ringkasan
+        if: always()
+        run: |
+          {
+            echo "### Zip yang dipakai"
+            echo "\`${ZIP_USED}\`"
+            echo "### Status build: ${BUILD_STATUS}"
+            echo "### Diagnostik library"
+            echo '```'
+            grep -A12 "=== DIAG" build.log || echo "(tidak ada baris DIAG)"
+            echo '```'
+            echo "### Error pertama"
+            echo '```'
+            grep -m8 -A2 "error:" build.log || echo "(tidak ada error)"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mod
+          path: build/libs/*.jar
+          if-no-files-found: ignore
+      - name: Gagalkan jika build gagal
+        if: env.BUILD_STATUS != '0'
+        run: exit 1
